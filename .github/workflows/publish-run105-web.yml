@@ -38,14 +38,14 @@ jobs:
           dst=Path("dropzone")
           dst.mkdir(exist_ok=True)
           generated=(src/"index.html").read_text(encoding="utf-8")
-          m=re.search(r"const\\s+GODOT_CONFIG\\s*=\\s*(\\{.*?\\});", generated, re.S)
+          m=re.search(r"const\s+GODOT_CONFIG\s*=\s*(\{.*?\});", generated, re.S)
           if not m:
               raise SystemExit("Could not read Godot 4.7.2 export configuration")
           config=json.loads(m.group(1))
           wrapper_path=dst/"index.html"
           wrapper=wrapper_path.read_text(encoding="utf-8")
           wrapper,n=re.subn(
-              r"const\\s+GODOT_CONFIG\\s*=\\s*\\{.*?\\};",
+              r"const\s+GODOT_CONFIG\s*=\s*\{.*?\};",
               "const GODOT_CONFIG = "+json.dumps(config,separators=(",",":"))+";",
               wrapper,count=1,flags=re.S)
           if n != 1:
@@ -119,7 +119,7 @@ jobs:
               shutil.copy2(pck, dst/"index.pck")
               wrapper=wrapper.replace(
                   "const engine = new Engine(GODOT_CONFIG);",
-                  "const engine = new Engine(GODOT_CONFIG);\\nwindow.DZ_PCK_READY = Promise.resolve();"
+                  "const engine = new Engine(GODOT_CONFIG);\nwindow.DZ_PCK_READY = Promise.resolve();"
               )
               wrapper=wrapper.replace(
                   "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check.",
