@@ -175,7 +175,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     if has_original_launch:
         if READY_START in shell:
             raise SystemExit("Unmarked game-data readiness block; refusing ambiguous shell edit")
-        shell = shell.replace(ENGINE, ENGINE + "\\n" + _ready_code(worker_url), 1)
+        shell = shell.replace(ENGINE, ENGINE + "\n" + _ready_code(worker_url), 1)
         shell = shell.replace(LAUNCH, GATED_LAUNCH, 1)
     else:
         shell = _replace_ready_code(shell, worker_url)
