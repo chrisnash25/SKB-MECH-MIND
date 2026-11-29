@@ -29,17 +29,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id, .name, .size_in_bytes] | @tsv' > /tmp/artifacts.tsv
-          echo "Artifacts queued for deletion:"
-          cat /tmp/artifacts.tsv
+          ids=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[].id')
           count=0
-          while IFS=\t' read -r id name size; do
+          for id in $ids; do
             [ -n "$id" ] || continue
+            name=$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.name')
             gh api --method DELETE "/repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-            echo "Deleted artifact $id ($name, $size bytes)"
+            echo "Deleted artifact $id ($name)"
             count=$((count+1))
-          done < /tmp/artifacts.tsv
+          done
           echo "TOTAL_DELETED=$count"
-          remaining=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false)] | length' | awk '{s+=$1} END {print s+0}')
           echo "REMAINING_ARTIFACTS=$remaining"
           test "$remaining" -eq 0
