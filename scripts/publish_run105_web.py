@@ -59,7 +59,7 @@ self.addEventListener('fetch', event => {{
   const requested = new URL(request.url);
   const pck = new URL('index.pck', self.registration.scope);
   if (requested.pathname !== pck.pathname) return;
-  if (!USE_SPLIT) {{ event.respondWith(fetch(request, {cache:'no-store'})); return; }}
+  if (!USE_SPLIT) {{ event.respondWith(fetch(request, {{cache:'no-store'}})); return; }}
   event.respondWith(new Response(new ReadableStream({{
     async start(controller) {{
       try {{
