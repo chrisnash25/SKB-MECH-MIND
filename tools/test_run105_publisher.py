@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Regression tests for the Run105 WebGL2-to-Xbox-shell publisher."""
 from __future__ import annotations
-import json, sys, tempfile, unittest
+import hashlib, json, sys, tempfile, unittest
 from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
-from publish_run105_web import prepare
+from publish_run105_web import prepare, _version
 
 WRAPPER = '''<!doctype html>
 <script>
@@ -47,7 +47,8 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual((dst/"index.pck").read_bytes(), b"small-pck")
             self.assertTrue((dst/"index.audio.worklet.js").is_file())
             self.assertTrue((dst/"index.audio.position.worklet.js").is_file())
-            self.assertIn("navigator.serviceWorker.register('./split-pck-sw.js')", html)
+            self.assertIn("split-pck-sw.js?v=" + _version(src), html)
+            self.assertIn("controller.scriptURL === workerUrl", html)
             self.assertIn("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())", html)
             self.assertNotIn("getRegistrations()", html)
             self.assertIn("const USE_SPLIT = false", worker)
@@ -66,6 +67,8 @@ class PublisherTests(unittest.TestCase):
             self.assertIn("const USE_SPLIT = true", worker)
             self.assertIn("Cache-Control", worker)
             html = (dst/"index.html").read_text()
+            self.assertIn("split-pck-sw.js?v=" + _version(src), html)
+            self.assertIn("controller.scriptURL === workerUrl", html)
             self.assertIn("addEventListener('controllerchange', onChange)", html)
             self.assertIn("      onChange();", html)
             self.assertNotIn("getRegistrations()", html)
