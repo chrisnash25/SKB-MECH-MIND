@@ -137,8 +137,11 @@ class PublisherTests(unittest.TestCase):
             self.assertTrue(first["split"])
             self.assertTrue(list(dst.glob("index.pck.part*")))
             (src/"index.pck").write_bytes(b"small-pck")
-            config_match = re.search(r"const\\s+GODOT_CONFIG\\s*=\\s*(\\{.*?\\});", (src/"index.html").read_text(), re.S)
-            config = json.loads(config_match.group(1))
+            generated = (src/"index.html").read_text()
+            prefix = "const GODOT_CONFIG = "
+            start = generated.index(prefix) + len(prefix)
+            end = generated.index(";", start)
+            config = json.loads(generated[start:end])
             config["fileSizes"]["index.pck"] = len(b"small-pck")
             (src/"index.html").write_text("<script>const GODOT_CONFIG = " + json.dumps(config) + ";</script>")
             second = prepare(src, dst, pck_limit=100, chunk_size=7)
