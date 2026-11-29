@@ -62,7 +62,7 @@ class PublisherTests(unittest.TestCase):
             self.assertIn("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())", html)
             self.assertNotIn("getRegistrations()", html)
             self.assertIn("const USE_SPLIT = false", worker)
-            self.assertIn("event.respondWith(fetch(request))", worker)
+            self.assertIn("event.respondWith(fetch(request, {cache:'no-store'}))", worker)
 
     def test_large_pck_chunks_reassemble_and_controller_wait_is_race_safe(self):
         payload = bytes(range(64))
