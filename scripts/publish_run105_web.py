@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install a verified Godot Web export into the existing DROPZONE Xbox shell."""
 from __future__ import annotations
-import argparse, json, re, shutil
+import argparse, hashlib, json, re, shutil
 from pathlib import Path
 
 PCK_LIMIT = 95 * 1024 * 1024
@@ -11,6 +11,15 @@ ENGINE = "const engine = new Engine(GODOT_CONFIG);"
 LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check."
 REQUIRED = ("index.html", "index.js", "index.wasm", "index.pck",
             "index.audio.worklet.js", "index.audio.position.worklet.js", "build-info.txt")
+
+def _version(source: Path) -> str:
+    digest = hashlib.sha256()
+    for name in ("index.pck", "index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
+        digest.update(name.encode("utf-8") + b"\0")
+        with (source/name).open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+    return digest.hexdigest()
 
 def _service_worker(parts: list[str], split: bool) -> str:
     return f"""const PARTS = {json.dumps(parts)};
@@ -44,15 +53,17 @@ self.addEventListener('fetch', event => {{
 }});
 """
 
-def _ready_code() -> str:
+def _ready_code(worker_url: str) -> str:
     return """window.DZ_PCK_READY = (async () => {
   if (!('serviceWorker' in navigator)) throw new Error('This browser needs service-worker support for the game data.');
-  await navigator.serviceWorker.register('./split-pck-sw.js');
+  const workerUrl = new URL('{WORKER_URL}', location.href).href;
+  await navigator.serviceWorker.register(workerUrl);
   await navigator.serviceWorker.ready;
-  if (!navigator.serviceWorker.controller) {
+  const controlsCurrentBuild = () => navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL === workerUrl;
+  if (!controlsCurrentBuild()) {
     await new Promise((resolve, reject) => {
       const onChange = () => {
-        if (!navigator.serviceWorker.controller) return;
+        if (!controlsCurrentBuild()) return;
         clearTimeout(timer);
         navigator.serviceWorker.removeEventListener('controllerchange', onChange);
         resolve();
@@ -65,13 +76,12 @@ def _ready_code() -> str:
       onChange();
     });
   }
-})();"""
+})();""".replace("{WORKER_URL}", worker_url)
 
 def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
             chunk_size: int = CHUNK_SIZE) -> dict:
     source, destination = source.resolve(), destination.resolve()
-    if pck_limit < 1 or chunk_size < 1:
-        raise ValueError("PCK limit and chunk size must be positive")
+    if pck_limit < 1 or chunk_size < 1: raise ValueError("PCK limit and chunk size must be positive")
     missing = [n for n in REQUIRED if not (source/n).is_file() or (source/n).stat().st_size == 0]
     if missing: raise SystemExit("Missing/empty Godot Web export files: " + ", ".join(missing))
     generated = (source/"index.html").read_text(encoding="utf-8")
@@ -104,6 +114,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
         shutil.copy2(source/name, destination/name)
     pck = source/"index.pck"
     size = pck.stat().st_size
+    worker_url = "./split-pck-sw.js?v=" + _version(source)
     parts = []
     if size > pck_limit:
         with pck.open("rb") as stream:
@@ -120,8 +131,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     else:
         shutil.copy2(pck, destination/"index.pck")
         sw.write_text(_service_worker([], False), encoding="utf-8")
-    ready = _ready_code()
-    shell = shell.replace(ENGINE, ENGINE + "\n" + ready, 1)
+    shell = shell.replace(ENGINE, ENGINE + "\n" + _ready_code(worker_url), 1)
     launch = "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine()).catch(err => { console.error(err); alert('Game-data loader failed. Refresh and try again.'); });"
     shell = shell.replace(LAUNCH, launch, 1)
     if LAUNCH in shell or "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())" not in shell:
@@ -138,7 +148,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     for name in installed:
         if not (destination/name).is_file() or (destination/name).stat().st_size == 0:
             raise SystemExit("Installed web file missing/empty: " + name)
-    return {"pck_size": size, "split": bool(parts), "parts": parts, "installed": installed}
+    return {"pck_size": size, "split": bool(parts), "parts": parts, "installed": installed, "service_worker_url": worker_url}
 
 def main() -> None:
     parser = argparse.ArgumentParser()
