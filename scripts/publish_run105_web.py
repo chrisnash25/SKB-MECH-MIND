@@ -13,6 +13,29 @@ LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility chec
 REQUIRED = ("index.html", "index.js", "index.wasm", "index.pck",
             "index.audio.worklet.js", "index.audio.position.worklet.js", "build-info.txt")
 
+RUN105_SOURCE_ARCHIVE_SHA256 = "d1c63d1250fe2bcb3807b8e2ad9763ea211443161ecf3554f6708f14055c0c27"
+RUN105_SOURCE_MANIFEST_SHA256 = "a41f4e57bedb61ace4a41aaaf9be467e54deb34ec855553f94101abaee3039f3"
+GODOT_VERSION_PREFIX = "4.7.2.stable"
+RENDERER_LINE = "Renderer: GL Compatibility (WebGL2)"
+WORKLETS_LINE = "Required audio worklets: index.audio.worklet.js, index.audio.position.worklet.js"
+
+def _validate_build_info(path: Path) -> None:
+    info = path.read_text(encoding="utf-8")
+    lines = set(info.splitlines())
+    expected = {
+        "DROPZONE Run105 WebGL2 build",
+        f"Source archive SHA-256: {RUN105_SOURCE_ARCHIVE_SHA256}",
+        f"Source manifest SHA-256: {RUN105_SOURCE_MANIFEST_SHA256}",
+        RENDERER_LINE,
+        WORKLETS_LINE,
+    }
+    missing = sorted(expected - lines)
+    version = re.search(r"^Godot:\\s*(\\S+)\\s*$", info, re.M)
+    if not version or not version.group(1).startswith(GODOT_VERSION_PREFIX):
+        missing.append("Godot: 4.7.2.stable.*")
+    if missing:
+        raise SystemExit("Build provenance mismatch; missing or incorrect: " + "; ".join(missing))
+
 def _version(source: Path) -> str:
     digest = hashlib.sha256()
     for name in ("index.pck", "index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
@@ -85,6 +108,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     if pck_limit < 1 or chunk_size < 1: raise ValueError("PCK limit and chunk size must be positive")
     missing = [n for n in REQUIRED if not (source/n).is_file() or (source/n).stat().st_size == 0]
     if missing: raise SystemExit("Missing/empty Godot Web export files: " + ", ".join(missing))
+    _validate_build_info(source/"build-info.txt")
     generated = (source/"index.html").read_text(encoding="utf-8")
     gm = list(CONFIG_RE.finditer(generated))
     if len(gm) != 1: raise SystemExit(f"Expected one generated GODOT_CONFIG, found {len(gm)}")
