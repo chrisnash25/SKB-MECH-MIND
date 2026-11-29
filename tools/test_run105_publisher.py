@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the Run105 WebGL2-to-Xbox-shell publisher."""
 from __future__ import annotations
-import hashlib, json, sys, tempfile, unittest
+import hashlib, json, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +67,7 @@ class PublisherTests(unittest.TestCase):
             self.assertIn("const USE_SPLIT = true", worker)
             self.assertIn("Cache-Control", worker)
             html = (dst/"index.html").read_text()
-            self.assertIn("split-pck-sw.js?v=" + _version(src), html)
+            self.assertIn("split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(src), html)
             self.assertIn("controller.scriptURL === workerUrl", html)
             self.assertIn("addEventListener('controllerchange', onChange)", html)
             self.assertIn("      onChange();", html)
@@ -98,6 +98,20 @@ class PublisherTests(unittest.TestCase):
             before = (dst/"index.html").read_bytes()
             with self.assertRaises(SystemExit): prepare(src, dst)
             self.assertEqual((dst/"index.html").read_bytes(), before)
+
+    def test_generated_javascript_parses_with_node(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = make_fixture(Path(tmp), bytes(range(64)))
+            prepare(src, dst, pck_limit=8, chunk_size=7)
+            html = (dst/"index.html").read_text()
+            inline = "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S))
+            inline_path = dst/"inline-check.js"
+            inline_path.write_text(inline)
+            subprocess.run([node, "--check", str(dst/"split-pck-sw.js")], check=True, capture_output=True, text=True)
+            subprocess.run([node, "--check", str(inline_path)], check=True, capture_output=True, text=True)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

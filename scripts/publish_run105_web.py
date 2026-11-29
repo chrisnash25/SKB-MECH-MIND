@@ -22,15 +22,6 @@ def _version(source: Path) -> str:
                 digest.update(block)
     return digest.hexdigest()
 
-def _version(source: Path) -> str:
-    digest = hashlib.sha256()
-    for name in ("index.pck", "index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
-        digest.update(name.encode("utf-8") + b"\\0")
-        with (source/name).open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-    return digest.hexdigest()
-
 def _service_worker(parts: list[str], split: bool) -> str:
     return f"""const PARTS = {json.dumps(parts)};
 const USE_SPLIT = {str(split).lower()};
