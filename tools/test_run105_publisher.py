@@ -67,7 +67,7 @@ class PublisherTests(unittest.TestCase):
             self.assertIn("const USE_SPLIT = true", worker)
             self.assertIn("Cache-Control", worker)
             html = (dst/"index.html").read_text()
-            self.assertIn("split-pck-sw.js?v=" + _version(src), html)
+            self.assertIn("split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(src), html)
             self.assertIn("controller.scriptURL === workerUrl", html)
             self.assertIn("addEventListener('controllerchange', onChange)", html)
             self.assertIn("      onChange();", html)
