@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Install a verified Godot Web export into the existing DROPZONE Xbox shell."""
+from __future__ import annotations
+import argparse
+import json
+import re
+import shutil
+from pathlib import Path
+
+PCK_LIMIT = 95 * 1024 * 1024
+CHUNK_SIZE = 50 * 1024 * 1024
+CONFIG_RE = re.compile(r"const\s+GODOT_CONFIG\s*=\s*(\{.*?\});", re.S)
+ENGINE = "const engine = new Engine(GODOT_CONFIG);"
+LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check."
+REQUIRED = ("index.html", "index.js", "index.wasm", "index.pck",
+            "index.audio.worklet.js", "index.audio.position.worklet.js", "build-info.txt")
+
+def _service_worker(parts: list[str]) -> str:
+    return f"""const PARTS = {json.dumps(parts)};
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', event => {{
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const requested = new URL(request.url);
+  const pck = new URL('index.pck', self.registration.scope);
+  if (requested.pathname !== pck.pathname) return;
+  event.respondWith(new Response(new ReadableStream({{
+    async start(controller) {{
+      try {{
+        for (const part of PARTS) {{
+          const response = await fetch(new URL(part, self.registration.scope), {{cache:'no-store'}});
+          if (!response.ok || !response.body) throw new Error('Missing game-data chunk: ' + part);
+          const reader = response.body.getReader();
+          while (true) {{
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            controller.enqueue(chunk.value);
+          }}
+        }}
+        controller.close();
+      }} catch (error) {{ controller.error(error); }}
+    }}
+  }}), {{headers:{{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}}}}));
+}});
+"""
+
+def _ready_code() -> str:
+    return """window.DZ_PCK_READY = (async () => {
+  if (!('serviceWorker' in navigator)) throw new Error('This browser needs service-worker support for the game data.');
+  await navigator.serviceWorker.register('./split-pck-sw.js');
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) {
+    await new Promise((resolve, reject) => {
+      const onChange = () => {
+        if (!navigator.serviceWorker.controller) return;
+        clearTimeout(timer);
+        navigator.serviceWorker.removeEventListener('controllerchange', onChange);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        navigator.serviceWorker.removeEventListener('controllerchange', onChange);
+        reject(new Error('Game-data loader did not activate. Refresh the page.'));
+      }, 15000);
+      navigator.serviceWorker.addEventListener('controllerchange', onChange);
+      onChange();
+    });
+  }
+})();"""
+
+def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
+            chunk_size: int = CHUNK_SIZE) -> dict:
+    source, destination = source.resolve(), destination.resolve()
+    if pck_limit < 1 or chunk_size < 1:
+        raise ValueError("PCK limit and chunk size must be positive")
+    missing = [n for n in REQUIRED if not (source/n).is_file() or (source/n).stat().st_size == 0]
+    if missing:
+        raise SystemExit("Missing/empty Godot Web export files: " + ", ".join(missing))
+    generated = (source/"index.html").read_text(encoding="utf-8")
+    gm = list(CONFIG_RE.finditer(generated))
+    if len(gm) != 1:
+        raise SystemExit(f"Expected one generated GODOT_CONFIG, found {len(gm)}")
+    try:
+        config = json.loads(gm[0].group(1))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Generated GODOT_CONFIG is invalid JSON: {exc}") from exc
+    if not isinstance(config, dict) or config.get("executable") != "index":
+        raise SystemExit("Generated export must use executable=index")
+    shell_path = destination/"index.html"
+    if not shell_path.is_file():
+        raise SystemExit("Existing Xbox launch shell is missing")
+    shell = shell_path.read_text(encoding="utf-8")
+    if len(list(CONFIG_RE.finditer(shell))) != 1 or shell.count(ENGINE) != 1 or shell.count(LAUNCH) != 1:
+        raise SystemExit("Xbox shell config/engine/launch markers are missing or ambiguous")
+    lines = shell.splitlines(keepends=True)
+    cleanup = [line for line in lines if "getRegistrations()" in line and "unregister()" in line and "/dropzone/" in line]
+    if len(cleanup) > 1:
+        raise SystemExit("Multiple legacy service-worker cleanup lines; refusing ambiguous edit")
+    if cleanup:
+        shell = "".join(line for line in lines if line not in cleanup)
+    cfg = json.dumps(config, separators=(",", ":"))
+    shell, count = CONFIG_RE.subn(lambda _m: "const GODOT_CONFIG = " + cfg + ";", shell, count=1)
+    if count != 1:
+        raise SystemExit("Failed to replace Godot configuration")
+    destination.mkdir(parents=True, exist_ok=True)
+    for stale in destination.glob("index.pck.part*"):
+        if stale.is_file(): stale.unlink()
+    sw = destination/"split-pck-sw.js"
+    if sw.exists(): sw.unlink()
+    old_pck = destination/"index.pck"
+    if old_pck.exists(): old_pck.unlink()
+    for name in ("index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
+        shutil.copy2(source/name, destination/name)
+    pck = source/"index.pck"
+    size = pck.stat().st_size
+    parts = []
+    if size > pck_limit:
+        with pck.open("rb") as stream:
+            i = 0
+            while True:
+                data = stream.read(chunk_size)
+                if not data: break
+                name = f"index.pck.part{i}"
+                (destination/name).write_bytes(data)
+                parts.append(name)
+                i += 1
+        if not parts: raise SystemExit("Large PCK produced no chunks")
+        sw.write_text(_service_worker(parts), encoding="utf-8")
+        ready = _ready_code()
+    else:
+        shutil.copy2(pck, destination/"index.pck")
+        ready = "window.DZ_PCK_READY = Promise.resolve();"
+    shell = shell.replace(ENGINE, ENGINE + "\n" + ready, 1)
+    launch = "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine()).catch(err => { console.error(err); alert('Game-data loader failed. Refresh and try again.'); });"
+    shell = shell.replace(LAUNCH, launch, 1)
+    if LAUNCH in shell or "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())" not in shell:
+        raise SystemExit("Godot launch is not gated on game-data readiness")
+    if "getRegistrations()" in shell and "unregister()" in shell and "/dropzone/" in shell:
+        raise SystemExit("Legacy service-worker cleanup remains in the Xbox shell")
+    shell_path.write_text(shell, encoding="utf-8")
+    for name in ("BUILD-INFO.txt", "BUILD_INFO.txt"):
+        shutil.copy2(source/"build-info.txt", destination/name)
+    installed = ["index.html", "index.js", "index.wasm", "index.audio.worklet.js",
+                 "index.audio.position.worklet.js", "BUILD-INFO.txt", "BUILD_INFO.txt"]
+    installed += (parts + ["split-pck-sw.js"]) if parts else ["index.pck"]
+    for name in installed:
+        if not (destination/name).is_file() or (destination/name).stat().st_size == 0:
+            raise SystemExit("Installed web file missing/empty: " + name)
+    return {"pck_size": size, "split": bool(parts), "parts": parts, "installed": installed}
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True)
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.source, args.destination), indent=2))
+
+if __name__ == "__main__":
+    main()
