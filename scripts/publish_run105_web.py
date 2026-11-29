@@ -6,7 +6,7 @@ from pathlib import Path
 
 PCK_LIMIT = 95 * 1024 * 1024
 CHUNK_SIZE = 50 * 1024 * 1024
-SERVICE_WORKER_REVISION = "run105-publisher-v1"
+SERVICE_WORKER_REVISION = "run105-publisher-v2"
 CONFIG_RE = re.compile(r"const\s+GODOT_CONFIG\s*=\s*(\{.*?\});", re.S)
 ENGINE = "const engine = new Engine(GODOT_CONFIG);"
 LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check."
@@ -59,7 +59,7 @@ self.addEventListener('fetch', event => {{
   const requested = new URL(request.url);
   const pck = new URL('index.pck', self.registration.scope);
   if (requested.pathname !== pck.pathname) return;
-  if (!USE_SPLIT) {{ event.respondWith(fetch(request)); return; }}
+  if (!USE_SPLIT) {{ event.respondWith(fetch(request, {cache:'no-store'})); return; }}
   event.respondWith(new Response(new ReadableStream({{
     async start(controller) {{
       try {{
