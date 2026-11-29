@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """Regression tests for the Run105 WebGL2-to-Xbox-shell publisher."""
 from __future__ import annotations
-import json
-import sys
-import tempfile
-import unittest
+import json, sys, tempfile, unittest
 from pathlib import Path
-
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
@@ -32,8 +28,8 @@ def make_fixture(root: Path, pck: bytes):
     cfg = {"args": [], "executable": "index", "fileSizes": {"index.pck": len(pck), "index.wasm": 20}}
     (src/"index.html").write_text("<script>const GODOT_CONFIG = "+json.dumps(cfg)+";</script>")
     for name, data in {
-        "index.js": b"engine-js", "index.wasm": b"wasm",
-        "index.pck": pck, "index.audio.worklet.js": b"audio-worklet",
+        "index.js": b"engine-js", "index.wasm": b"wasm", "index.pck": pck,
+        "index.audio.worklet.js": b"audio-worklet",
         "index.audio.position.worklet.js": b"position-worklet",
         "build-info.txt": b"DROPZONE Run105 test build\\n"
     }.items(): (src/name).write_bytes(data)
@@ -41,20 +37,23 @@ def make_fixture(root: Path, pck: bytes):
     return src, dst
 
 class PublisherTests(unittest.TestCase):
-    def test_small_pck_copies_both_worklets_and_preserves_shell(self):
+    def test_small_pck_copies_worklets_and_installs_passthrough_worker(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = make_fixture(Path(tmp), b"small-pck")
             result = prepare(src, dst, pck_limit=100, chunk_size=5)
             html = (dst/"index.html").read_text()
+            worker = (dst/"split-pck-sw.js").read_text()
             self.assertFalse(result["split"])
             self.assertEqual((dst/"index.pck").read_bytes(), b"small-pck")
             self.assertTrue((dst/"index.audio.worklet.js").is_file())
             self.assertTrue((dst/"index.audio.position.worklet.js").is_file())
-            self.assertIn("window.DZ_PCK_READY = Promise.resolve();", html)
+            self.assertIn("navigator.serviceWorker.register('./split-pck-sw.js')", html)
             self.assertIn("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())", html)
             self.assertNotIn("getRegistrations()", html)
+            self.assertIn("const USE_SPLIT = false", worker)
+            self.assertIn("event.respondWith(fetch(request))", worker)
 
-    def test_large_pck_chunks_reassemble_and_wait_is_race_safe(self):
+    def test_large_pck_chunks_reassemble_and_controller_wait_is_race_safe(self):
         payload = bytes(range(64))
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = make_fixture(Path(tmp), payload)
@@ -64,6 +63,7 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(b"".join((dst/n).read_bytes() for n in result["parts"]), payload)
             worker = (dst/"split-pck-sw.js").read_text()
             self.assertIn("new URL('index.pck', self.registration.scope)", worker)
+            self.assertIn("const USE_SPLIT = true", worker)
             self.assertIn("Cache-Control", worker)
             html = (dst/"index.html").read_text()
             self.assertIn("addEventListener('controllerchange', onChange)", html)
