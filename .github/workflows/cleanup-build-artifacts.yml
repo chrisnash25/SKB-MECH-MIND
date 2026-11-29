@@ -28,5 +28,6 @@ jobs:
             count=$((count+1))
           done
           echo "TOTAL_DELETED=$count"
+          remaining=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false)] | length' | awk '{s+=$1} END {print s+0}')
           echo "REMAINING_ARTIFACTS=$remaining"
           test "$remaining" -eq 0
