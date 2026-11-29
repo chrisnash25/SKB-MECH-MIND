@@ -22,6 +22,16 @@ function start() { launchGodotEngine(); // Start Godot after a WebGL 2 compatibi
 </script>
 '''
 
+def valid_build_info() -> bytes:
+    return (
+        "DROPZONE Run105 WebGL2 build\n"
+        "Source archive SHA-256: d1c63d1250fe2bcb3807b8e2ad9763ea211443161ecf3554f6708f14055c0c27\n"
+        "Source manifest SHA-256: a41f4e57bedb61ace4a41aaaf9be467e54deb34ec855553f94101abaee3039f3\n"
+        "Godot: 4.7.2.stable.official\n"
+        "Renderer: GL Compatibility (WebGL2)\n"
+        "Required audio worklets: index.audio.worklet.js, index.audio.position.worklet.js\n"
+    ).encode("utf-8")
+
 def make_fixture(root: Path, pck: bytes):
     src, dst = root/"source", root/"dropzone"
     src.mkdir(); dst.mkdir()
@@ -31,7 +41,7 @@ def make_fixture(root: Path, pck: bytes):
         "index.js": b"engine-js", "index.wasm": b"wasm", "index.pck": pck,
         "index.audio.worklet.js": b"audio-worklet",
         "index.audio.position.worklet.js": b"position-worklet",
-        "build-info.txt": b"DROPZONE Run105 test build\\n"
+        "build-info.txt": valid_build_info()
     }.items(): (src/name).write_bytes(data)
     (dst/"index.html").write_text(WRAPPER)
     return src, dst
@@ -98,6 +108,52 @@ class PublisherTests(unittest.TestCase):
             before = (dst/"index.html").read_bytes()
             with self.assertRaises(SystemExit): prepare(src, dst)
             self.assertEqual((dst/"index.html").read_bytes(), before)
+
+    def test_build_provenance_rejects_wrong_source_manifest_engine_and_renderer(self):
+        mutations = [
+            ("source archive", lambda x: x.replace(
+                "d1c63d1250fe2bcb3807b8e2ad9763ea211443161ecf3554f6708f14055c0c27",
+                "0" * 64)),
+            ("source manifest", lambda x: x.replace(
+                "a41f4e57bedb61ace4a41aaaf9be467e54deb34ec855553f94101abaee3039f3",
+                "0" * 64)),
+            ("engine", lambda x: x.replace("4.7.2.stable.official", "4.6.3.stable.official")),
+            ("renderer", lambda x: x.replace("GL Compatibility (WebGL2)", "Forward+")),
+        ]
+        for label, mutate in mutations:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                src, dst = make_fixture(Path(tmp), b"pck")
+                info = (src/"build-info.txt").read_text(encoding="utf-8")
+                (src/"build-info.txt").write_text(mutate(info), encoding="utf-8")
+                before = (dst/"index.html").read_bytes()
+                with self.assertRaisesRegex(SystemExit, "Build provenance mismatch"):
+                    prepare(src, dst)
+                self.assertEqual((dst/"index.html").read_bytes(), before)
+
+    def test_large_to_small_transition_removes_stale_chunks_and_copies_worklets_exactly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = make_fixture(Path(tmp), bytes(range(64)))
+            first = prepare(src, dst, pck_limit=8, chunk_size=7)
+            self.assertTrue(first["split"])
+            self.assertTrue(list(dst.glob("index.pck.part*")))
+            (src/"index.pck").write_bytes(b"small-pck")
+            generated = (src/"index.html").read_text()
+            prefix = "const GODOT_CONFIG = "
+            start = generated.index(prefix) + len(prefix)
+            end = generated.index(";", start)
+            config = json.loads(generated[start:end])
+            config["fileSizes"]["index.pck"] = len(b"small-pck")
+            (src/"index.html").write_text("<script>const GODOT_CONFIG = " + json.dumps(config) + ";</script>")
+            second = prepare(src, dst, pck_limit=100, chunk_size=7)
+            self.assertFalse(second["split"])
+            self.assertEqual((dst/"index.pck").read_bytes(), b"small-pck")
+            self.assertEqual(list(dst.glob("index.pck.part*")), [])
+            html = (dst/"index.html").read_text()
+            self.assertIn("split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(src), html)
+            self.assertEqual(html.count("window.DZ_PCK_READY = (async () => {"), 1)
+            self.assertEqual(html.count("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())"), 1)
+            for name in ("index.audio.worklet.js", "index.audio.position.worklet.js"):
+                self.assertEqual((dst/name).read_bytes(), (src/name).read_bytes())
 
     def test_generated_javascript_parses_with_node(self):
         node = shutil.which("node")
