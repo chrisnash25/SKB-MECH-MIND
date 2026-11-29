@@ -6,7 +6,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
-from publish_run105_web import prepare, _version
+from publish_run105_web import prepare, _version, SERVICE_WORKER_REVISION
 
 WRAPPER = '''<!doctype html>
 <script>
@@ -47,7 +47,7 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual((dst/"index.pck").read_bytes(), b"small-pck")
             self.assertTrue((dst/"index.audio.worklet.js").is_file())
             self.assertTrue((dst/"index.audio.position.worklet.js").is_file())
-            self.assertIn("split-pck-sw.js?v=" + _version(src), html)
+            self.assertIn("split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(src), html)
             self.assertIn("controller.scriptURL === workerUrl", html)
             self.assertIn("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())", html)
             self.assertNotIn("getRegistrations()", html)
