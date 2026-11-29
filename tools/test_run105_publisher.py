@@ -23,13 +23,13 @@ function start() { launchGodotEngine(); // Start Godot after a WebGL 2 compatibi
 '''
 
 def valid_build_info() -> bytes:
-    return (\
-        "DROPZONE Run105 WebGL2 build\\n"
-        "Source archive SHA-256: d1c63d1250fe2bcb3807b8e2ad9763ea211443161ecf3554f6708f14055c0c27\\n"
-        "Source manifest SHA-256: a41f4e57bedb61ace4a41aaaf9be467e54deb34ec855553f94101abaee3039f3\\n"
-        "Godot: 4.7.2.stable.official\\n"
-        "Renderer: GL Compatibility (WebGL2)\\n"
-        "Required audio worklets: index.audio.worklet.js, index.audio.position.worklet.js\\n"
+    return (
+        "DROPZONE Run105 WebGL2 build\n"
+        "Source archive SHA-256: d1c63d1250fe2bcb3807b8e2ad9763ea211443161ecf3554f6708f14055c0c27\n"
+        "Source manifest SHA-256: a41f4e57bedb61ace4a41aaaf9be467e54deb34ec855553f94101abaee3039f3\n"
+        "Godot: 4.7.2.stable.official\n"
+        "Renderer: GL Compatibility (WebGL2)\n"
+        "Required audio worklets: index.audio.worklet.js, index.audio.position.worklet.js\n"
     ).encode("utf-8")
 
 def make_fixture(root: Path, pck: bytes):
