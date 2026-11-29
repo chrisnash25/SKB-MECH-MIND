@@ -1,0 +1,164 @@
+name: Publish verified DROPZONE Run105 Xbox browser build
+on:
+  push:
+    branches: [main]
+    paths: ['.github/run105-web-source-url.txt']
+permissions:
+  contents: write
+  pages: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Download and verify private Run105 web release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=$(sed -n 's/^URL=//p' .github/run105-web-source-url.txt)
+          sha=$(sed -n 's/^SHA256=//p' .github/run105-web-source-url.txt)
+          test -n "$url"
+          test -n "$sha"
+          curl -fL --retry 2 --retry-delay 2 "$url" -o /tmp/run105-web.zip
+          echo "$sha  /tmp/run105-web.zip" | sha256sum -c -
+          mkdir -p /tmp/run105-web
+          unzip -q /tmp/run105-web.zip -d /tmp/run105-web
+          for f in index.html index.js index.wasm index.pck build-info.txt; do
+            test -s "/tmp/run105-web/$f"
+          done
+      - name: Install Run105 files and preserve the Xbox launch shell
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re, shutil
+          src=Path("/tmp/run105-web")
+          dst=Path("dropzone")
+          dst.mkdir(exist_ok=True)
+          generated=(src/"index.html").read_text(encoding="utf-8")
+          m=re.search(r"const\\s+GODOT_CONFIG\\s*=\\s*(\\{.*?\\});", generated, re.S)
+          if not m:
+              raise SystemExit("Could not read Godot 4.7.2 export configuration")
+          config=json.loads(m.group(1))
+          wrapper_path=dst/"index.html"
+          wrapper=wrapper_path.read_text(encoding="utf-8")
+          wrapper,n=re.subn(
+              r"const\\s+GODOT_CONFIG\\s*=\\s*\\{.*?\\};",
+              "const GODOT_CONFIG = "+json.dumps(config,separators=(",",":"))+";",
+              wrapper,count=1,flags=re.S)
+          if n != 1:
+              raise SystemExit("Xbox launch shell config was not replaced")
+          for old in dst.glob("index.pck.part*"): old.unlink()
+          old_pck=dst/"index.pck"
+          if old_pck.exists(): old_pck.unlink()
+          old_sw=dst/"split-pck-sw.js"
+          if old_sw.exists(): old_sw.unlink()
+          pck=src/"index.pck"
+          size=pck.stat().st_size
+          if size > 95*1024*1024:
+              chunk_size=50*1024*1024
+              parts=[]
+              with pck.open("rb") as f:
+                  i=0
+                  while True:
+                      data=f.read(chunk_size)
+                      if not data: break
+                      name=f"index.pck.part{i}"
+                      (dst/name).write_bytes(data)
+                      parts.append(name)
+                      i+=1
+              sw=f"""const PARTS = {json.dumps(parts)};
+          self.addEventListener('install', e => e.waitUntil(self.skipWaiting()));
+          self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+          self.addEventListener('fetch', e => {{
+            const u = new URL(e.request.url);
+            if (!u.pathname.endsWith('/dropzone/index.pck')) return;
+            e.respondWith(new Response(new ReadableStream({{
+              async start(c) {{
+                try {{
+                  for (const part of PARTS) {{
+                    const r = await fetch(new URL(part, self.registration.scope), {{cache:'no-store'}});
+                    if (!r.ok) throw new Error('Missing game data: ' + part);
+                    const rd = r.body.getReader();
+                    while (true) {{
+                      const v = await rd.read();
+                      if (v.done) break;
+                      c.enqueue(v.value);
+                    }}
+                  }}
+                  c.close();
+                }} catch (err) {{ c.error(err); }}
+              }}
+            }}), {{headers:{{'Content-Type':'application/octet-stream'}}}}));
+          }});
+          """
+              (dst/"split-pck-sw.js").write_text(sw)
+              wrapper=wrapper.replace(
+                  "const engine = new Engine(GODOT_CONFIG);",
+                  """const engine = new Engine(GODOT_CONFIG);
+          window.DZ_PCK_READY = (async () => {
+            if (!('serviceWorker' in navigator)) throw new Error('This browser needs service-worker support for the game data.');
+            await navigator.serviceWorker.register('./split-pck-sw.js');
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller) {
+              await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Game-data loader did not activate. Refresh the page.')), 15000);
+                navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+              });
+            }
+          })();"""
+              )
+              wrapper=wrapper.replace(
+                  "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check.",
+                  "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine()).catch(err => { console.error(err); alert('Game-data loader failed. Refresh and try again.'); });"
+              )
+              pck.unlink()
+          else:
+              shutil.copy2(pck, dst/"index.pck")
+              wrapper=wrapper.replace(
+                  "const engine = new Engine(GODOT_CONFIG);",
+                  "const engine = new Engine(GODOT_CONFIG);\\nwindow.DZ_PCK_READY = Promise.resolve();"
+              )
+              wrapper=wrapper.replace(
+                  "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check.",
+                  "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine());"
+              )
+          wrapper=wrapper.replace(
+              "navigator.serviceWorker.getRegistrations().then(rs => rs.filter(r => r.scope.includes('/dropzone/')).forEach(r => r.unregister())).catch(()=>{});",
+              ""
+          )
+          wrapper_path.write_text(wrapper,encoding="utf-8")
+          for name in ["index.js","index.wasm"]:
+              shutil.copy2(src/name,dst/name)
+          shutil.copy2(src/"build-info.txt",dst/"BUILD-INFO.txt")
+          shutil.copy2(src/"build-info.txt",dst/"BUILD_INFO.txt")
+          print("Run105 staged:",[(p.name,p.stat().st_size) for p in dst.iterdir() if p.is_file() and (p.name.startswith("index") or p.name.startswith("BUILD"))])
+          PY
+          test -s dropzone/index.html
+          test -s dropzone/index.js
+          test -s dropzone/index.wasm
+          test -s dropzone/BUILD-INFO.txt
+      - name: Commit the browser update and request a Pages rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -f .github/run105-web-source-url.txt
+          git config user.name "DROPZONE Web Publisher"
+          git config user.email "actions@users.noreply.github.com"
+          git add dropzone/ .github/run105-web-source-url.txt
+          git commit -m "Publish verified DROPZONE Run105 Xbox browser build"
+          git push origin HEAD:main
+          build_url=$(gh api --method POST "/repos/$GITHUB_REPOSITORY/pages/builds" --jq '.url')
+          test -n "$build_url"
+          for attempt in $(seq 1 60); do
+            status=$(gh api "$build_url" --jq '.status')
+            echo "GitHub Pages build: $status"
+            [ "$status" = "built" ] && exit 0
+            [ "$status" = "errored" ] && exit 1
+            sleep 10
+          done
+          echo "::error::GitHub Pages did not finish within ten minutes."
+          exit 1
