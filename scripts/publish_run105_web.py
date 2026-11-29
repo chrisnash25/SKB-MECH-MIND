@@ -10,6 +10,9 @@ SERVICE_WORKER_REVISION = "run105-publisher-v1"
 CONFIG_RE = re.compile(r"const\s+GODOT_CONFIG\s*=\s*(\{.*?\});", re.S)
 ENGINE = "const engine = new Engine(GODOT_CONFIG);"
 LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check."
+GATED_LAUNCH = "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine()).catch(err => { console.error(err); alert('Game-data loader failed. Refresh and try again.'); });"
+READY_START = "window.DZ_PCK_READY = (async () => {"
+READY_END = "})();"
 REQUIRED = ("index.html", "index.js", "index.wasm", "index.pck",
             "index.audio.worklet.js", "index.audio.position.worklet.js", "build-info.txt")
 
@@ -102,6 +105,16 @@ def _ready_code(worker_url: str) -> str:
   }
 })();""".replace("{WORKER_URL}", worker_url)
 
+def _replace_ready_code(shell: str, worker_url: str) -> str:
+    start = shell.find(READY_START)
+    if start < 0 or shell.find(READY_START, start + len(READY_START)) >= 0:
+        raise SystemExit("Expected exactly one existing game-data readiness block")
+    end = shell.find(READY_END, start)
+    if end < 0:
+        raise SystemExit("Existing game-data readiness block is unterminated")
+    end += len(READY_END)
+    return shell[:start] + _ready_code(worker_url) + shell[end:]
+
 def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
             chunk_size: int = CHUNK_SIZE) -> dict:
     source, destination = source.resolve(), destination.resolve()
@@ -119,7 +132,10 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     shell_path = destination/"index.html"
     if not shell_path.is_file(): raise SystemExit("Existing Xbox launch shell is missing")
     shell = shell_path.read_text(encoding="utf-8")
-    if len(list(CONFIG_RE.finditer(shell))) != 1 or shell.count(ENGINE) != 1 or shell.count(LAUNCH) != 1:
+    has_original_launch = shell.count(LAUNCH) == 1
+    has_gated_launch = shell.count(GATED_LAUNCH) == 1
+    if (len(list(CONFIG_RE.finditer(shell))) != 1 or shell.count(ENGINE) != 1
+            or has_original_launch == has_gated_launch):
         raise SystemExit("Xbox shell config/engine/launch markers are missing or ambiguous")
     lines = shell.splitlines(keepends=True)
     cleanup = [line for line in lines if "getRegistrations()" in line and "unregister()" in line and "/dropzone/" in line]
@@ -156,11 +172,16 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
     else:
         shutil.copy2(pck, destination/"index.pck")
         sw.write_text(_service_worker([], False), encoding="utf-8")
-    shell = shell.replace(ENGINE, ENGINE + "\n" + _ready_code(worker_url), 1)
-    launch = "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine()).catch(err => { console.error(err); alert('Game-data loader failed. Refresh and try again.'); });"
-    shell = shell.replace(LAUNCH, launch, 1)
-    if LAUNCH in shell or "Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())" not in shell:
-        raise SystemExit("Godot launch is not gated on game-data readiness")
+    if has_original_launch:
+        if READY_START in shell:
+            raise SystemExit("Unmarked game-data readiness block; refusing ambiguous shell edit")
+        shell = shell.replace(ENGINE, ENGINE + "\\n" + _ready_code(worker_url), 1)
+        shell = shell.replace(LAUNCH, GATED_LAUNCH, 1)
+    else:
+        shell = _replace_ready_code(shell, worker_url)
+    if (LAUNCH in shell or shell.count(GATED_LAUNCH) != 1
+            or shell.count(READY_START) != 1 or shell.count(ENGINE) != 1):
+        raise SystemExit("Godot launch is not gated on exactly one current game-data readiness block")
     if "getRegistrations()" in shell and "unregister()" in shell and "/dropzone/" in shell:
         raise SystemExit("Legacy service-worker cleanup remains in the Xbox shell")
     shell_path.write_text(shell, encoding="utf-8")
