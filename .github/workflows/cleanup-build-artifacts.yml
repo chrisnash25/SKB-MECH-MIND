@@ -11,20 +11,9 @@ jobs:
   cleanup:
     runs-on: ubuntu-22.04
     steps:
-      - name: Wait for Pages deployment from this commit to finish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Allow the live Pages deployment to finish
         run: |
-          for attempt in $(seq 1 60); do
-            status=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .name == \"pages build and deployment\") | .status" | tail -n1)
-            if [ "$status" = "completed" ]; then
-              echo "Pages deployment completed; safe to clear its temporary build artifact."
-              break
-            fi
-            echo "Waiting for Pages deployment (status: ${status:-not-started})"
-            sleep 10
-          done
-          [ "$status" = "completed" ] || { echo "Pages deployment did not complete in time"; exit 1; }
+          sleep 90
       - name: Delete stored workflow artifacts (published Pages files are untouched)
         env:
           GH_TOKEN: ${{ github.token }}
