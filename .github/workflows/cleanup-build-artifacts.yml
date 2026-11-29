@@ -11,6 +11,20 @@ jobs:
   cleanup:
     runs-on: ubuntu-22.04
     steps:
+      - name: Wait for Pages deployment from this commit to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 60); do
+            status=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .name == \"pages build and deployment\") | .status" | tail -n1)
+            if [ "$status" = "completed" ]; then
+              echo "Pages deployment completed; safe to clear its temporary build artifact."
+              break
+            fi
+            echo "Waiting for Pages deployment (status: ${status:-not-started})"
+            sleep 10
+          done
+          [ "$status" = "completed" ] || { echo "Pages deployment did not complete in time"; exit 1; }
       - name: Delete stored workflow artifacts (published Pages files are untouched)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -19,7 +33,7 @@ jobs:
           echo "Artifacts queued for deletion:"
           cat /tmp/artifacts.tsv
           count=0
-          while IFS=$'\t' read -r id name size; do
+          while IFS=\t' read -r id name size; do
             [ -n "$id" ] || continue
             gh api --method DELETE "/repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             echo "Deleted artifact $id ($name, $size bytes)"
