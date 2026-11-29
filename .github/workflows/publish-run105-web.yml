@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           python3 tools/test_run105_publisher.py
           python3 scripts/publish_run105_web.py --source /tmp/run105-web --destination dropzone
-          for f in index.html index.js index.wasm index.audio.worklet.js index.audio.position.worklet.js BUILD-INFO.txt; do
+          for f in index.html index.js index.wasm index.audio.worklet.js index.audio.position.worklet.js split-pck-sw.js BUILD-INFO.txt; do
             test -s "dropzone/$f"
           done
       - name: Commit the browser update and request a Pages rebuild
