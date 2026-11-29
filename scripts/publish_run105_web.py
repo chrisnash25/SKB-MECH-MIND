@@ -6,6 +6,7 @@ from pathlib import Path
 
 PCK_LIMIT = 95 * 1024 * 1024
 CHUNK_SIZE = 50 * 1024 * 1024
+SERVICE_WORKER_REVISION = "run105-publisher-v1"
 CONFIG_RE = re.compile(r"const\s+GODOT_CONFIG\s*=\s*(\{.*?\});", re.S)
 ENGINE = "const engine = new Engine(GODOT_CONFIG);"
 LAUNCH = "launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check."
@@ -16,6 +17,15 @@ def _version(source: Path) -> str:
     digest = hashlib.sha256()
     for name in ("index.pck", "index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
         digest.update(name.encode("utf-8") + b"\0")
+        with (source/name).open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+    return digest.hexdigest()
+
+def _version(source: Path) -> str:
+    digest = hashlib.sha256()
+    for name in ("index.pck", "index.js", "index.wasm", "index.audio.worklet.js", "index.audio.position.worklet.js"):
+        digest.update(name.encode("utf-8") + b"\\0")
         with (source/name).open("rb") as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(block)
@@ -114,7 +124,7 @@ def prepare(source: Path, destination: Path, *, pck_limit: int = PCK_LIMIT,
         shutil.copy2(source/name, destination/name)
     pck = source/"index.pck"
     size = pck.stat().st_size
-    worker_url = "./split-pck-sw.js?v=" + _version(source)
+    worker_url = "./split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(source)
     parts = []
     if size > pck_limit:
         with pck.open("rb") as stream:
