@@ -30,7 +30,7 @@ def _validate_build_info(path: Path) -> None:
         WORKLETS_LINE,
     }
     missing = sorted(expected - lines)
-    version = re.search(r"^Godot:\\s*(\\S+)\\s*$", info, re.M)
+    version = re.search(r"^Godot:\s*(\S+)\s*$", info, re.M)
     if not version or not version.group(1).startswith(GODOT_VERSION_PREFIX):
         missing.append("Godot: 4.7.2.stable.*")
     if missing:
