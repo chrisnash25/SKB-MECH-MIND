@@ -107,7 +107,7 @@ class PublisherTests(unittest.TestCase):
             src, dst = make_fixture(Path(tmp), bytes(range(64)))
             prepare(src, dst, pck_limit=8, chunk_size=7)
             html = (dst/"index.html").read_text()
-            inline = "\\n".join(re.findall(r"<script>(.*?)</script>", html, re.S))
+            inline = "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S))
             inline_path = dst/"inline-check.js"
             inline_path.write_text(inline)
             subprocess.run([node, "--check", str(dst/"split-pck-sw.js")], check=True, capture_output=True, text=True)
