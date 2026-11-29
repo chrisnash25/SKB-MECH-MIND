@@ -1,0 +1,38 @@
+name: Run105 publisher regression tests
+
+on:
+  pull_request:
+    paths:
+      - "scripts/publish_run105_web.py"
+      - "tools/test_run105_publisher.py"
+      - ".github/workflows/publish-run105-web.yml"
+      - ".github/workflows/test-run105-publisher.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/publish_run105_web.py"
+      - "tools/test_run105_publisher.py"
+      - ".github/workflows/publish-run105-web.yml"
+      - ".github/workflows/test-run105-publisher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  publisher-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out publisher
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile publisher and test files
+        run: python -m py_compile scripts/publish_run105_web.py tools/test_run105_publisher.py
+      - name: Run publisher unit and generated-JavaScript tests
+        run: python tools/test_run105_publisher.py
