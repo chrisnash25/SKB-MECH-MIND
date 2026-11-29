@@ -141,6 +141,10 @@ class PublisherTests(unittest.TestCase):
             self.assertFalse(second["split"])
             self.assertEqual((dst/"index.pck").read_bytes(), b"small-pck")
             self.assertEqual(list(dst.glob("index.pck.part*")), [])
+            html = (dst/"index.html").read_text()
+            self.assertIn("split-pck-sw.js?v=" + SERVICE_WORKER_REVISION + "-" + _version(src), html)
+            self.assertEqual(html.count("window.DZ_PCK_READY = (async () => {"), 1)
+            self.assertEqual(html.count("Promise.resolve(window.DZ_PCK_READY).then(() => launchGodotEngine())"), 1)
             for name in ("index.audio.worklet.js", "index.audio.position.worklet.js"):
                 self.assertEqual((dst/name).read_bytes(), (src/name).read_bytes())
 
