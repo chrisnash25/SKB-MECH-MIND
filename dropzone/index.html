@@ -106,6 +106,19 @@ body {
 #dz-music-toolbar[hidden],#dz-settings-panel[hidden]{display:none!important}
 #dz-music-menu{border:1px solid #9b9a8b;background:rgba(12,19,32,.8);border-radius:8px;padding:5px 13px;color:white;cursor:pointer;touch-action:manipulation}
 #dz-settings-panel{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);width:min(90vw,295px);box-sizing:border-box;background:#111a2e;border:1px solid #bba960;border-radius:10px;padding:12px 16px}
+#dz-music-toolbar{display:flex;align-items:center;gap:8px}
+#dz-controls-menu{border:1px solid #9b9a8b;background:rgba(12,19,32,.8);border-radius:8px;padding:5px 13px;color:white;cursor:pointer;touch-action:manipulation}
+#dz-controls-panel{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);width:min(92vw,390px);max-height:min(68vh,460px);overflow:auto;box-sizing:border-box;background:#111a2e;border:1px solid #bba960;border-radius:12px;padding:15px 17px;box-shadow:0 10px 35px rgba(0,0,0,.55);color:#edf2ff;font:14px/1.45 Arial,sans-serif}
+#dz-controls-panel[hidden]{display:none!important}
+#dz-controls-panel h2{font-size:17px;margin:0 0 10px;color:#ffda52}
+#dz-controls-panel p{margin:0 0 10px;color:#cbd6eb}
+.dz-control-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px;margin:0}
+.dz-control-grid div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.12);padding:5px 0}
+.dz-control-grid dt{font-weight:bold;color:#ffda52}
+.dz-control-grid dd{margin:0;text-align:right}
+#dz-controls-close{margin-top:12px;width:100%;border:0;border-radius:7px;padding:9px;background:#ffda52;color:#10151e;font-weight:bold;cursor:pointer}
+@media(max-width:420px){.dz-control-grid{grid-template-columns:1fr}#dz-controls-panel{bottom:42px;max-height:58vh}}
+
 #dz-settings-panel .dz-audio-row{margin:10px 0}
 
 
@@ -208,6 +221,24 @@ body {
         <label class="dz-audio-row"><span>Music On / Off</span><input id="dz-music-enabled-in-game" type="checkbox" checked></label>
         <label class="dz-audio-row"><span>Volume</span><input id="dz-music-volume-in-game" aria-label="In-game music volume" type="range" min="0" max="100" step="5" value="70"></label>
       </div>
+      <button id="dz-controls-menu" type="button" aria-expanded="false" aria-controls="dz-controls-panel">⌖ CONTROLS</button>
+      <section id="dz-controls-panel" role="dialog" aria-modal="false" aria-labelledby="dz-controls-title" hidden>
+        <h2 id="dz-controls-title">XBOX CONTROLS</h2>
+        <p>Controller layout for DROPZONE. Press the Xbox Menu button to pause and open settings.</p>
+        <dl class="dz-control-grid">
+          <div><dt>Left stick</dt><dd>Move</dd></div>
+          <div><dt>Right stick</dt><dd>Look / camera</dd></div>
+          <div><dt>LT</dt><dd>Aim</dd></div>
+          <div><dt>RT</dt><dd>Fire</dd></div>
+          <div><dt>A</dt><dd>Jump</dd></div>
+          <div><dt>B</dt><dd>Stance</dd></div>
+          <div><dt>X</dt><dd>Punch</dd></div>
+          <div><dt>Y</dt><dd>Reload</dd></div>
+          <div><dt>View</dt><dd>Map</dd></div>
+          <div><dt>Menu / Start</dt><dd>Pause / settings</dd></div>
+        </dl>
+        <button id="dz-controls-close" type="button">CLOSE</button>
+      </section>
     </div>
 
 		<script>
@@ -327,6 +358,7 @@ function launchGodotEngine() {
   const screen = document.getElementById("dz-music-overlay");
   const toolbar = document.getElementById("dz-music-toolbar");
   const settings = document.getElementById("dz-settings-panel");
+  const controlsPanel = document.getElementById("dz-controls-panel");
   const enabledBoxes = [document.getElementById("dz-music-enabled"),document.getElementById("dz-music-enabled-in-game")];
   const volumeSliders = [document.getElementById("dz-music-volume"),document.getElementById("dz-music-volume-in-game")];
   const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch (_) { return fallback; } };
@@ -364,7 +396,17 @@ function launchGodotEngine() {
   document.getElementById("dz-music-menu").addEventListener("click", () => {
     settings.hidden=!settings.hidden;
     document.getElementById("dz-music-menu").setAttribute("aria-expanded",String(!settings.hidden));
+    if (!settings.hidden) { controlsPanel.hidden=true; document.getElementById("dz-controls-menu").setAttribute("aria-expanded","false"); }
   });
+  const controlsButton=document.getElementById("dz-controls-menu");
+  const closeControls=()=>{controlsPanel.hidden=true;controlsButton.setAttribute("aria-expanded","false");};
+  controlsButton.addEventListener("click",()=>{
+    controlsPanel.hidden=!controlsPanel.hidden;
+    controlsButton.setAttribute("aria-expanded",String(!controlsPanel.hidden));
+    if(!controlsPanel.hidden){settings.hidden=true;document.getElementById("dz-music-menu").setAttribute("aria-expanded","false");}
+  });
+  document.getElementById("dz-controls-close").addEventListener("click",closeControls);
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")closeControls();});
   apply();
 })();
 		</script>
