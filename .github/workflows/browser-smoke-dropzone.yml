@@ -37,7 +37,17 @@ jobs:
             await page.route('**/index.pck', route => route.abort());
             await page.route('**/index.wasm', route => route.abort());
             await page.locator('#dz-launch').click();
-            await page.waitForTimeout(6500);
+            await page.waitForTimeout(800);
+            await page.locator('#dz-controls-menu').evaluate(el => el.click());
+            const controls = await page.locator('#dz-controls-panel').innerText();
+            for (const label of ['Left stick','Right stick','LT','RT','A','B','X','Y','View','Menu / Start']) {
+              if (!controls.includes(label)) throw new Error('Missing Xbox control mapping: ' + label);
+            }
+            if (!(await page.locator('#dz-controls-panel').isVisible())) throw new Error('Controls panel did not open');
+            await page.locator('#dz-controls-close').evaluate(el => el.click());
+            if (await page.locator('#dz-controls-panel').isVisible()) throw new Error('Controls panel did not close');
+            console.log('XBOX CONTROL HELP VERIFIED');
+            await page.waitForTimeout(5700);
             const audio=await page.evaluate(() => {
               const el=document.getElementById('dz-original-track');
               return {time:el.currentTime,paused:el.paused,ready:el.readyState,duration:el.duration,error:el.error?.message||null,loop:el.loop};
