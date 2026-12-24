@@ -245,6 +245,24 @@ body {
 try { if (window.devicePixelRatio > 1) Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>1}); } catch(e) {}
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs=>rs.filter(r=>r.scope.includes('/dropzone/')).forEach(r=>r.unregister())).catch(()=>{});
 </script>
+<script>
+// Force browsers to request the current Godot scene pack after a Pages deployment.
+// This prevents a previously cached index.pck from keeping old map/building geometry.
+(function(){
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function(input, init) {
+    const rawUrl = typeof input === "string" ? input : (input && input.url ? input.url : "");
+    if (rawUrl) {
+      const url = new URL(rawUrl, document.baseURI);
+      if (url.pathname.endsWith("/index.pck")) {
+        url.searchParams.set("dz-pck-cache-revision", "20261224-tesco-frontage");
+        return nativeFetch(url.href, Object.assign({}, init || {}, {cache: "reload"}));
+      }
+    }
+    return nativeFetch(input, init);
+  };
+})();
+</script>
 <script src="index.js"></script>
 		<script>
 const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":47106104,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
