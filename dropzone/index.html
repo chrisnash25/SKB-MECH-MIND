@@ -215,7 +215,7 @@ body {
 			<button id="dz-retry-launch" type="button" hidden>RETRY GAME</button>
 		</div>
 
-    <audio id="dz-original-track" preload="auto" src="Yate-Free-Roam.mp3"></audio>
+    <audio id="dz-original-track" preload="none" src="Yate-Free-Roam.mp3"></audio>
     <section id="dz-music-overlay" aria-label="Yate Free Roam start screen">
       <div id="dz-start-card">
         <h1>YATE FREE ROAM</h1>
@@ -253,7 +253,14 @@ body {
     </div>
 
 		<script>
-try { if (window.devicePixelRatio > 1) Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>1}); } catch(e) {}
+// Keep the internal 3D render target modest on large-screen consoles/TVs.
+// 4K browser viewports can otherwise create a very large WebGL framebuffer.
+try {
+  const dzNativeDpr = window.devicePixelRatio || 1;
+  const dzLargeScreen = Math.max(window.screen?.width || 0, window.screen?.height || 0) >= 1920;
+  const dzRenderDpr = dzLargeScreen ? 0.5 : Math.min(dzNativeDpr, 1);
+  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => dzRenderDpr });
+} catch(e) {}
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs=>rs.filter(r=>r.scope.includes('/dropzone/')).forEach(r=>r.unregister())).catch(()=>{});
 </script>
 <script>
