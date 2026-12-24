@@ -89,6 +89,16 @@ body {
 	text-align: center;
 	z-index: 1;
 }
+#dz-retry-launch {
+	margin-top: 14px;
+	padding: 12px 22px;
+	border: 0;
+	border-radius: 8px;
+	background: #ffda52;
+	color: #10151e;
+	font: bold 16px Arial, sans-serif;
+	cursor: pointer;
+}
 
 /* Original Yate Free Roam soundtrack and accessible start settings */
 #dz-music-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;background:linear-gradient(135deg,rgba(2,7,19,.96),rgba(8,16,40,.89)),url("index.png") center/cover;font:16px Arial,sans-serif;touch-action:manipulation}
@@ -202,6 +212,7 @@ body {
 			<div id="dz-loading-caption" aria-live="polite">LOADING YATE FREE ROAM…</div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
+			<button id="dz-retry-launch" type="button" hidden>RETRY GAME</button>
 		</div>
 
     <audio id="dz-original-track" preload="auto" src="Yate-Free-Roam.mp3"></audio>
@@ -265,7 +276,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 </script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":47106104,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":47106104,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":2};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -291,6 +302,7 @@ function launchGodotEngine() {
 		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
 		loadingCaption.style.display = mode === 'progress' ? 'block' : 'none';
 		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		document.getElementById('dz-retry-launch').hidden = mode !== 'notice';
 		statusMode = mode;
 	}
 
@@ -370,6 +382,13 @@ function launchGodotEngine() {
 		}, displayFailureNotice);
 	}
 }
+
+document.getElementById("dz-retry-launch").addEventListener("click", () => {
+  // Restart in the same tab and force a fresh scene-pack request; no need to close Edge.
+  const url = new URL(window.location.href);
+  url.searchParams.set("dz-retry", String(Date.now()));
+  window.location.replace(url.href);
+});
 
 (function setupOriginalSoundtrack() {
   const audio = document.getElementById("dz-original-track");
