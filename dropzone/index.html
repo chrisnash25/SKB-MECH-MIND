@@ -274,7 +274,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
       const url = new URL(rawUrl, document.baseURI);
       if (url.pathname.endsWith("/index.pck")) {
         url.searchParams.set("dz-pck-cache-revision", "20261224-tesco-frontage");
-        return nativeFetch(url.href, Object.assign({}, init || {}, {cache: "reload"}));
+        // Revision query invalidates old deployments once; allow browser caching for repeat launches.
+        return nativeFetch(url.href, init || {});
       }
     }
     return nativeFetch(input, init);
@@ -386,6 +387,8 @@ function launchGodotEngine() {
 			},
 		}).then(() => {
 			setStatusMode('hidden');
+			gameReady = true;
+			if (enabled) play();
 		}, displayFailureNotice);
 	}
 }
@@ -410,6 +413,7 @@ document.getElementById("dz-retry-launch").addEventListener("click", () => {
   let enabled = read("dz-original-music-enabled", "true") === "true";
   let volume = Math.max(0,Math.min(100,Number(read("dz-original-music-volume", "70")) || 0));
   let launched = false;
+  let gameReady = false;
   const apply = () => {
     enabledBoxes.forEach(el => { el.checked=enabled; });
     volumeSliders.forEach(el => { el.value=volume; el.disabled=!enabled; });
@@ -424,7 +428,7 @@ document.getElementById("dz-retry-launch").addEventListener("click", () => {
   };
   enabledBoxes.forEach(el => el.addEventListener("change", () => {
     enabled=el.checked; store("dz-original-music-enabled",enabled); apply();
-    if (enabled && launched) play(); else if (!enabled) audio.pause();
+    if (enabled && launched && gameReady) play(); else if (!enabled) audio.pause();
   }));
   volumeSliders.forEach(el => el.addEventListener("input", () => {
     volume=Math.max(0,Math.min(100,Number(el.value))); store("dz-original-music-volume",volume); apply();
@@ -432,7 +436,8 @@ document.getElementById("dz-retry-launch").addEventListener("click", () => {
   document.getElementById("dz-launch").addEventListener("click", () => {
     if (launched) return;
     launched = true;
-    if (enabled) play(); // Click unlocks the Web Audio playback restriction.
+    // Prioritise game downloads and WebAssembly startup; defer the 4.75 MB soundtrack
+    // until the game is ready so it cannot compete with the main startup payload.
     screen.classList.add("dz-hidden");
     toolbar.hidden = false;
     launchGodotEngine(); // Start Godot after a WebGL 2 compatibility check.
